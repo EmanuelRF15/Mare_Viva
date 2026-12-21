@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maré Viva — Protótipo</title>
+<style>
+:root{color-scheme:dark;--glass:rgba(5,24,43,.72);--line:rgba(158,226,255,.2);--cyan:#75efff}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#041522;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;color:#eafaff}
+canvas{display:block;width:100vw;height:100vh;cursor:crosshair}
+.hud{position:fixed;inset:18px 18px auto;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
+.panel{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(12px);border-radius:15px;padding:12px 15px;box-shadow:0 10px 35px #00101d66}
+.brand{font-weight:800;letter-spacing:.08em;font-size:13px;color:#9cf6ff}.sub{font-size:11px;color:#9abaca;margin-top:3px}
+.stats{display:flex;gap:16px}.stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.stat span{font-size:10px;color:#9abaca;text-transform:uppercase;letter-spacing:.1em}
+.progress-wrap{position:fixed;left:50%;top:18px;transform:translateX(-50%);width:min(320px,38vw);pointer-events:none}
+.progress-head{display:flex;justify-content:space-between;font-size:11px;color:#b8d9e7;margin-bottom:7px}
+.track{height:7px;background:#0a2638;border-radius:99px;overflow:hidden;border:1px solid #ffffff16}.fill{height:100%;width:0;background:linear-gradient(90deg,#37c9dc,#b0fff2);box-shadow:0 0 12px #59e8ff}
+.hint{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);font-size:12px;color:#b4d5e1;background:var(--glass);border:1px solid var(--line);border-radius:99px;padding:10px 16px;white-space:nowrap;pointer-events:none}
+.actions{position:fixed;right:18px;bottom:18px;display:flex;gap:8px}
+button{pointer-events:auto;border:1px solid var(--line);background:var(--glass);color:#dffaff;border-radius:11px;padding:9px 12px;font:inherit;font-size:12px;cursor:pointer}button:hover{background:#123b50}
+.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#00101acc;backdrop-filter:blur(7px)}
+.modal{width:min(440px,calc(100vw - 36px));padding:27px;border-radius:20px;background:linear-gradient(145deg,#0b2d43,#061a2b);border:1px solid #7eeeff44;box-shadow:0 25px 80px #0009;text-align:center}
+.modal h1{margin:0 0 8px;font-size:30px;letter-spacing:.03em}.modal p{color:#b2d1dd;line-height:1.55;font-size:14px}.modal button{margin-top:12px;background:#0c7181;border-color:#6eefff66;padding:12px 22px;font-weight:700}
+.legend{display:flex;justify-content:center;gap:15px;flex-wrap:wrap;margin:18px 0;color:#b4d5e1;font-size:11px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+@media(max-width:650px){.hud{inset:10px;flex-wrap:wrap}.progress-wrap{top:100px;width:55vw}.stats{gap:9px}.stat b{font-size:15px}.hint{bottom:64px;font-size:10px}.actions{bottom:10px;right:10px}}
+
+/* ---- Celebração de nível 50 ---- */
+.bday-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:#1a0010cc;backdrop-filter:blur(10px);animation:bdayFadeIn .5s ease-out}
+.bday-modal{width:min(500px,calc(100vw - 36px));max-height:92vh;overflow-y:auto;padding:30px 26px;border-radius:24px;background:linear-gradient(145deg,#4a1470,#2a0b45 60%,#1a0530);border:2px solid #ff8aff66;box-shadow:0 30px 90px #000a,0 0 60px #ff5fff44,inset 0 0 40px #ff8aff22;text-align:center;animation:bdayPop .55s cubic-bezier(.34,1.56,.64,1)}
+.bday-modal h1{margin:0 0 18px;font-size:26px;letter-spacing:.02em;background:linear-gradient(90deg,#ffb8ff,#ffefff,#ffb8ff);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 30px #ff8aff66}
+.bday-media{width:100%;margin:16px 0;border-radius:16px;overflow:hidden;background:#1a0528;box-shadow:0 10px 30px #0008}
+.bday-gif{display:block;width:100%;height:auto;min-height:180px;object-fit:cover;background:#1a0528}
+.bday-fallback{display:none;padding:34px 0;font-size:56px;letter-spacing:6px;animation:bdayDance .55s ease-in-out infinite alternate}
+.bday-modal p{color:#ffe0ff;font-size:15px;line-height:1.5;margin:12px 0}
+.bday-modal button{margin-top:8px;background:linear-gradient(145deg,#ff5fa8,#a83eff);border:1px solid #ff9fff88;padding:12px 26px;font-weight:700;font-size:14px;box-shadow:0 6px 20px #ff5fa866}
+.bday-modal button:hover{filter:brightness(1.15)}
+.bday-buttons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.bday-buttons button{margin-top:0}
+#bday-music{background:linear-gradient(145deg,#3ec8ff,#7a5cff);border-color:#9ce4ff88}
+.bday-hint{font-size:12px;margin:10px 0 0;opacity:.9;min-height:18px;transition:color .3s}
+@keyframes bdayFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes bdayPop{0%{transform:scale(.5) rotate(-5deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}
+@keyframes bdayDance{0%{transform:translateY(0) rotate(-6deg)}100%{transform:translateY(-12px) rotate(6deg)}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud">
+ <div class="panel"><div class="brand">MARÉ VIVA</div><div class="sub">Um pequeno ecossistema</div></div>
+ <div class="panel stats">
+  <div class="stat"><b id="level">1</b><span>Nível</span></div>
+  <div class="stat"><b id="count">1</b><span>Águas-vivas</span></div>
+  <div class="stat"><b id="food">0</b><span>Plânctons</span></div>
+  <div class="stat"><b id="score">0</b><span>Pontos</span></div>
+ </div>
+</div>
+<div class="progress-wrap panel">
+ <div class="progress-head"><span>PRÓXIMA EVOLUÇÃO</span><span id="progressText">0 / 10</span></div>
+ <div class="track"><div class="fill" id="progress"></div></div>
+</div>
+<div class="hint" id="hint">Mova o cursor para nadar · Plânctons aumentam seu grupo · Coma animais de nível menor</div>
+<div class="actions">
+ <button id="skip" title="Debug: pular para o nível 50">🎉 Nv. 50</button>
+ <button id="pause">Pausar</button>
+ <button id="restart">Reiniciar</button>
+</div>
+<div class="overlay" id="intro">
+ <div class="modal">
+  <div class="brand">ECOSSISTEMA MARINHO · PROTÓTIPO</div>
+  <h1>Maré Viva</h1>
+  <p>Você é uma pequena água-viva em um oceano cheio de vida. Coma plânctons para crescer e se dividir. Encontre águas-vivas menores para incorporá-las ao seu grupo — mas cuidado com os predadores!</p>
+  <div class="legend">
+   <span><i class="dot" style="background:#a8ffcf"></i>Plâncton</span>
+   <span><i class="dot" style="background:#75efff"></i>Seu grupo</span>
+   <span><i class="dot" style="background:#ff8a78"></i>Predador</span>
+  </div>
+  <p><b>Mouse:</b> direciona todo o grupo. <b>Toque:</b> também funciona em telas touch.</p>
+  <button id="start">Começar a nadar</button>
+ </div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=innerWidth,H=innerHeight,DPR=1,cx=1500,cy=1500,arenaR=1380,cameraX=cx,cameraY=cy;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize);resize();
+const rand=(a,b)=>a+Math.random()*(b-a),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+let pointer={x:cx,y:cy},jellies=[],planktons=[],predators=[],particles=[],predatorRespawns=[];
+let level=1,eaten=0,score=0,paused=false,dead=false,started=false,last=0,spawnClock=0,notice='',noticeTime=0;
+let level50Shown=false;
+
+const thresholds=[10,25,45,70,100,140,190,250,320,400,500,620,760,920,1100];
+
+const PREDATOR_DEFS=[
+ {name:'Peixe',level:2,color:'#ff967e',r:12,speed:62},
+ {name:'Tartaruga',level:5,color:'#e8bd68',r:18,speed:48},
+ {name:'Arraia',level:8,color:'#bd9cff',r:22,speed:82},
+ {name:'Tubarão',level:12,color:'#ff6c86',r:28,speed:98}
+];
+
+// ---------- CONFIGURAÇÃO DA CELEBRAÇÃO ----------
+// Coloque o arquivo de música na MESMA pasta do HTML e ajuste o nome abaixo.
+// Formatos aceitos: .mp3 (mais compatível), .ogg, .m4a, .wav
+const BDAY_AUDIO_URL='aniversario.mp3';
+// Se você baixou a música inteira e quer começar no segundo 32 (como no YouTube), deixe 32.
+// Se já cortou só o trecho do refrão, mude para 0.
+const BDAY_AUDIO_START=32;
+// Tocar em loop enquanto o modal estiver aberto? true = repete; false = toca uma vez.
+const BDAY_AUDIO_LOOP=true;
+const BDAY_GIF_URL='https://gifdb.com/images/thumbnail/three-kittens-are-standing-next-to-each-other-with-their-paws-outstretched-n0l91m8gycgdiggm.gif';
+
+function need(){return thresholds[level-1]??(thresholds.at(-1)+(level-15)*220)}
+function npcNeed(lv){return thresholds[lv-1]??(thresholds.at(-1)+(lv-15)*220)}
+function randPoint(){let a=rand(0,Math.PI*2),r=Math.sqrt(Math.random())*(arenaR-35);return{x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r}}
+function randPointInner(){let a=rand(0,Math.PI*2),r=Math.sqrt(Math.random())*(arenaR-200);return{x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r}}
+function predictPos(obj,lead){return{x:obj.x+(obj.vx||0)*lead,y:obj.y+(obj.vy||0)*lead}}
+
+function makeJelly(x,y,lv=1,player=true){return{x,y,vx:0,vy:0,level:lv,xp:0,r:11.5,phase:rand(0,6.28),player}}
+function makePredator(def,lvl,pt){
+ pt=pt||randPointInner();
+ return{x:pt.x,y:pt.y,level:lvl,xp:0,name:def.name,color:def.color,r:def.r,speed:def.speed,
+  phase:rand(0,6.28),vx:0,vy:0,wanderTarget:randPointInner(),wanderTimer:rand(1,4),eatCd:0};
+}
+function schedulePredatorRespawn(p){
+ const def=PREDATOR_DEFS.find(d=>d.name===p.name)||PREDATOR_DEFS[0];
+ predatorRespawns.push({def,timer:rand(8,16)});
+}
+
+function init(){
+ level=1;eaten=0;score=0;paused=false;dead=false;cameraX=cx;cameraY=cy;pointer={x:cx,y:cy};
+ jellies=[makeJelly(cx,cy,1,true)];planktons=[];predators=[];particles=[];predatorRespawns=[];
+ level50Shown=false;
+ const bdayOverlay=document.getElementById('bday-overlay');
+ if(bdayOverlay){
+  const au=document.getElementById('bday-audio');if(au)try{au.pause()}catch(e){}
+  bdayOverlay.remove();
+ }
+ for(let i=0;i<120;i++)spawnFood();
+ for(let i=0;i<13;i++){let p=randPointInner(),j=makeJelly(p.x,p.y,1,false);j.wanderTarget=randPointInner();j.wanderTimer=rand(1,4);jellies.push(j)}
+ for(let i=0;i<13;i++){const def=PREDATOR_DEFS[i%PREDATOR_DEFS.length];predators.push(makePredator(def,def.level))}
+ updateHud();
+}
+function spawnFood(){let p=randPoint();planktons.push({x:p.x,y:p.y,r:rand(2,3.7),phase:rand(0,6.28)})}
+function feedNpc(npc){npc.xp=(npc.xp||0)+1;while(npc.xp>=npcNeed(npc.level)&&npc.level<50){npc.xp-=npcNeed(npc.level);npc.level++}}
+function split(){let parent=jellies.find(j=>j.player);if(!parent)return;let a=rand(0,Math.PI*2);jellies.push(makeJelly(parent.x+Math.cos(a)*18,parent.y+Math.sin(a)*18,level,true));notice='Sua água-viva se dividiu!';noticeTime=2}
+function syncPlayerLevels(){for(const j of jellies)if(j.player)j.level=level}
+function gainLevels(amount,message='Seu grupo evoluiu!'){
+ const old=level;level=Math.min(50,level+amount);syncPlayerLevels();
+ for(let lv=old+1;lv<=level;lv++){if([5,8,11,14,17,20,25,30,35,40,45,50].includes(lv))split()}
+ notice=message;noticeTime=2;
+}
+function evolve(){let guard=0;while(eaten>=need()&&level<50&&guard++<50){gainLevels(1,'Seu grupo ganhou uma nova água-viva!')}}
+function burst(x,y,color,n=8){for(let i=0;i<n;i++){let a=rand(0,Math.PI*2),s=rand(.5,2.5);particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rand(.35,.8),max:.8,color})}}
+function updateHud(){ $('level').textContent=level;$('count').textContent=jellies.filter(j=>j.player).length;$('food').textContent=eaten;$('score').textContent=score;let n=need();$('progressText').textContent=`${eaten} / ${n}`;$('progress').style.width=Math.min(100,eaten/n*100)+'%'}
+function moveToward(obj,target,speed,dt,turnRate=2.2){let dx=target.x-obj.x,dy=target.y-obj.y,d=Math.hypot(dx,dy)||1;let desiredX=dx/d*speed,desiredY=dy/d*speed;let blend=1-Math.exp(-turnRate*dt);obj.vx+=(desiredX-obj.vx)*blend;obj.vy+=(desiredY-obj.vy)*blend;obj.x+=obj.vx*dt;obj.y+=obj.vy*dt}
+
+// ---- Celebração de nível 50 (áudio local) ----
+function showBirthday(){
+ if(level50Shown)return;
+ level50Shown=true;
+ paused=true;
+ $('pause').textContent='Continuar';
+
+ const overlay=document.createElement('div');
+ overlay.className='bday-overlay';
+ overlay.id='bday-overlay';
+ overlay.innerHTML=`
+  <div class="bday-modal">
+   <h1>🎂 Feliz Aniversário, Docinho! 🎂</h1>
+   <div class="bday-media">
+    <img class="bday-gif" src="${BDAY_GIF_URL}"
+      onerror="this.style.display='none';this.nextElementSibling.style.display='block'"
+      alt="Gatinhos dançando">
+    <div class="bday-fallback">🐱💃🐱🕺🐱💃🐱</div>
+   </div>
+   <p>Você chegou ao <b>nível 50</b>! Sua colônia é lendária! ✨</p>
+   <audio id="bday-audio" src="${BDAY_AUDIO_URL}" preload="auto" ${BDAY_AUDIO_LOOP?'loop':''}></audio>
+   <p class="bday-hint" id="bday-hint">🎵 Preparando a música de aniversário...</p>
+   <div class="bday-buttons">
+    <button id="bday-music">🔊 Tocar música</button>
+    <button id="bday-close">Continuar nadando</button>
+   </div>
+  </div>`;
+ document.body.appendChild(overlay);
+
+ const audio=document.getElementById('bday-audio');
+ const hint=document.getElementById('bday-hint');
+
+ // Ajusta o início do áudio (se BDAY_AUDIO_START > 0) quando os metadados carregarem.
+ audio.addEventListener('loadedmetadata',()=>{
+  if(BDAY_AUDIO_START>0){try{audio.currentTime=BDAY_AUDIO_START}catch(e){}}
+ });
+
+ audio.addEventListener('error',()=>{
+  hint.textContent='⚠️ Arquivo "'+BDAY_AUDIO_URL+'" não encontrado. Verifique se está na mesma pasta do HTML.';
+  hint.style.color='#ffb8b8';
+ });
+
+ audio.addEventListener('playing',()=>{
+  hint.textContent='🎵 Tocando música de aniversário!';
+  hint.style.color='#a8ffcf';
+ });
+
+ const tryPlay=()=>{
+  if(!audio)return;
+  if(BDAY_AUDIO_START>0&&audio.readyState>=1&&audio.currentTime<BDAY_AUDIO_START){
+   try{audio.currentTime=BDAY_AUDIO_START}catch(e){}
+  }
+  const p=audio.play();
+  if(p&&p.catch){
+   p.catch(()=>{
+    hint.textContent='⚠️ Autoplay bloqueado — clique em "🔊 Tocar música"';
+    hint.style.color='#ffc8ff';
+   });
+  }
+ };
+
+ // Tenta tocar logo ao abrir, e mais algumas vezes (rede lenta / metadados carregando).
+ setTimeout(tryPlay,80);
+ setTimeout(tryPlay,800);
+ setTimeout(tryPlay,2200);
+
+ // Clique em qualquer lugar do modal (exceto botão de fechar) tenta tocar.
+ overlay.addEventListener('click',(e)=>{
+  if(e.target.closest('#bday-close'))return;
+  if(audio.paused)tryPlay();
+ });
+
+ document.getElementById('bday-music').onclick=(e)=>{
+  e.stopPropagation();
+  if(audio.readyState>=1&&BDAY_AUDIO_START>0){
+   try{audio.currentTime=BDAY_AUDIO_START}catch(err){}
+  }
+  audio.play().catch(()=>{
+   hint.textContent='⚠️ Não foi possível tocar — verifique o arquivo '+BDAY_AUDIO_URL;
+   hint.style.color='#ffb8b8';
+  });
+ };
+
+ document.getElementById('bday-close').onclick=(e)=>{
+  e.stopPropagation();
+  try{audio.pause()}catch(err){}
+  overlay.remove();
+  paused=false;
+  $('pause').textContent='Pausar';
+ };
+}
+
+function update(dt){
+ if(paused||dead)return;
+
+ const team=jellies.filter(j=>j.player),leader=team[0];
+ const swimSpeed=Math.max(90,175-(level-1)*5);
+ if(leader){moveToward(leader,pointer,swimSpeed,dt)}
+ team.forEach((j,i)=>{if(i===0)return;let angle=(i-1)*2.399+leader.phase*.12,ring=30+Math.sqrt(i)*17;let target={x:leader.x+Math.cos(angle)*ring,y:leader.y+Math.sin(angle)*ring};moveToward(j,target,swimSpeed*1.06,dt);j.phase+=dt*2});
+ for(const j of team){let dx=j.x-cx,dy=j.y-cy,d=Math.hypot(dx,dy),max=arenaR-j.r-8;if(d>max){j.x=cx+dx/d*max;j.y=cy+dy/d*max;j.vx*=.4;j.vy*=.4}}
+
+ const wildJellies=jellies.filter(j=>!j.player);
+ const allNpcs=[...wildJellies,...predators];
+
+ // ÁGUAS-VIVAS SELVAGENS
+ for(const npc of wildJellies){
+  npc.wanderTimer=(npc.wanderTimer??0)-dt;
+  let threat=null,threatDist=Infinity;
+  for(const other of [...team,...wildJellies,...predators]){
+   if(other===npc||other.level<=npc.level)continue;
+   const d=dist(npc,other);
+   if(d<220&&d<threatDist){threat=other;threatDist=d}
+  }
+  let speed=24,turn=1.2;
+  if(threat){
+   const pred=predictPos(threat,0.8);
+   const dx=npc.x-pred.x,dy=npc.y-pred.y,d=Math.hypot(dx,dy)||1;
+   let fx=dx/d,fy=dy/d;
+   const cdx=cx-npc.x,cdy=cy-npc.y,cd=Math.hypot(cdx,cdy)||1;
+   const urgency=Math.max(0,1-threatDist/220);
+   fx=fx*0.85+(cdx/cd)*0.15*urgency;
+   fy=fy*0.85+(cdy/cd)*0.15*urgency;
+   npc.wanderTarget={x:npc.x+fx*320,y:npc.y+fy*320};
+   speed=32;turn=1.6;
+  }else{
+   const near=team.reduce((best,j)=>dist(npc,j)<dist(npc,best)?j:best,team[0]);
+   if(near&&npc.level<=level&&dist(npc,near)<320){
+    npc.wanderTarget={x:near.x,y:near.y};
+   }else if(npc.wanderTimer<=0||dist(npc,npc.wanderTarget)<22){
+    npc.wanderTarget=randPointInner();
+    npc.wanderTimer=rand(2.5,6);
+   }
+  }
+  moveToward(npc,npc.wanderTarget,speed,dt,turn);
+  npc.phase=(npc.phase||0)+dt*.8;
+  const dr=Math.hypot(npc.x-cx,npc.y-cy),maxR=arenaR-(npc.r||12)-12;
+  if(dr>maxR){
+   npc.x=cx+(npc.x-cx)/dr*maxR;
+   npc.y=cy+(npc.y-cy)/dr*maxR;
+   npc.vx*=.4;npc.vy*=.4;
+   npc.wanderTarget=randPointInner();
+  }
+ }
+
+ // PREDADORES
+ for(const p of predators){
+  p.wanderTimer=(p.wanderTimer??0)-dt;
+  p.eatCd=Math.max(0,(p.eatCd||0)-dt);
+  const target=team[0];
+  const playerStronger=level>p.level;
+  let threat=null,threatDist=Infinity;
+  if(playerStronger){
+   for(const j of team){const d=dist(p,j);if(d<threatDist){threat=j;threatDist=d}}
+  }
+  const dLeader=target?dist(p,target):Infinity;
+  let speed=p.speed,turn=0.75;
+  if(threat&&threatDist<300){
+   const pred=predictPos(threat,0.7);
+   const dx=p.x-pred.x,dy=p.y-pred.y,d=Math.hypot(dx,dy)||1;
+   let fx=dx/d,fy=dy/d;
+   const cdx=cx-p.x,cdy=cy-p.y,cd=Math.hypot(cdx,cdy)||1;
+   const urgency=Math.max(0,1-threatDist/300);
+   fx=fx*0.7+(cdx/cd)*0.3*urgency;
+   fy=fy*0.7+(cdy/cd)*0.3*urgency;
+   p.wanderTarget={x:p.x+fx*320,y:p.y+fy*320};
+   speed*=1.15;turn=1.3;
+  }else if(!playerStronger&&dLeader<360){
+   const lead=Math.min(0.7,dLeader/Math.max(p.speed*1.2,40));
+   const pt=predictPos(target,lead);
+   p.wanderTarget={x:pt.x,y:pt.y};
+   speed*=1.2;turn=1.5;
+  }else if(p.wanderTimer<=0||dist(p,p.wanderTarget)<28){
+   p.wanderTarget=randPointInner();
+   p.wanderTimer=rand(3,7);
+  }
+  moveToward(p,p.wanderTarget,speed,dt,turn);
+  const dr=Math.hypot(p.x-cx,p.y-cy),maxR=arenaR-p.r-12;
+  if(dr>maxR){
+   p.x=cx+(p.x-cx)/dr*maxR;
+   p.y=cy+(p.y-cy)/dr*maxR;
+   p.vx*=.3;p.vy*=.3;
+   p.wanderTarget=randPointInner();
+  }
+  p.phase+=dt*.45;
+ }
+
+ // Alimentação
+ for(let i=planktons.length-1;i>=0;i--){
+  const p=planktons[i];
+  const playerHit=team.some(j=>dist(j,p)<j.r+p.r+2);
+  if(playerHit){
+   planktons.splice(i,1);eaten++;score+=10;burst(p.x,p.y,'#a8ffcf',5);
+   if(eaten%4===0)spawnFood();evolve();continue;
+  }
+  const npcHit=allNpcs.find(npc=>dist(npc,p)<(npc.r||12)+p.r+2);
+  if(npcHit){
+   planktons.splice(i,1);feedNpc(npcHit);burst(p.x,p.y,'#8edfff',4);
+  }
+ }
+
+ // Incorporar águas-vivas menores
+ for(let i=jellies.length-1;i>=0;i--){
+  const wild=jellies[i];if(wild.player)continue;
+  const eater=team.find(j=>j.level>wild.level&&dist(j,wild)<j.r+wild.r*.7);
+  if(eater){burst(wild.x,wild.y,'#80eaff',12);jellies.splice(i,1);score+=35;notice='Você incorporou uma água-viva menor!';noticeTime=1.8;split()}
+ }
+
+ // Colisão com predadores
+ for(const p of [...predators]){
+  if((p.eatCd||0)>0)continue;
+  for(let i=jellies.length-1;i>=0;i--){
+   const j=jellies[i];
+   if(!j.player||dist(p,j)>p.r+j.r*.72)continue;
+   burst(j.x,j.y,p.color,14);
+   p.eatCd=1.3;
+   if(level>p.level){
+    predators.splice(predators.indexOf(p),1);
+    score+=p.level*50;
+    const xp=Math.round(npcNeed(p.level)*0.85);
+    eaten+=xp;
+    notice='Você comeu '+p.name+'! +'+xp+' XP';
+    noticeTime=2;
+    evolve();
+    schedulePredatorRespawn(p);
+   }else if(j===leader){
+    dead=true;$('hint').textContent='Um predador alcançou sua líder. Fim de jogo.';
+   }else{
+    jellies.splice(i,1);notice='Uma água-viva do grupo foi capturada!';noticeTime=1.5;
+   }
+   break;
+  }
+ }
+
+ // Respawn de predadores
+ for(let i=predatorRespawns.length-1;i>=0;i--){
+  const entry=predatorRespawns[i];
+  entry.timer-=dt;
+  if(entry.timer<=0){
+   const def=entry.def;
+   const lvl=Math.max(1,Math.min(40,level+Math.round(rand(-2,2))));
+   let pt=randPointInner(),tries=0;
+   while(leader&&dist(pt,leader)<450&&tries++<12)pt=randPointInner();
+   predators.push(makePredator(def,lvl,pt));
+   predatorRespawns.splice(i,1);
+  }
+ }
+
+ // Respawn de águas-vivas selvagens
+ if(wildJellies.length<9&&Math.random()<dt*1.5){
+  const pt=randPointInner();
+  const j=makeJelly(pt.x,pt.y,1,false);
+  j.wanderTarget=randPointInner();j.wanderTimer=rand(1,4);
+  jellies.push(j);
+ }
+
+ spawnClock+=dt;
+ if(spawnClock>0.7&&planktons.length<200){spawnFood();spawnClock=0}
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*60*dt;p.y+=p.vy*60*dt;p.life-=dt;if(p.life<=0)particles.splice(i,1)}
+ if(noticeTime>0)noticeTime-=dt;
+
+ if(level>=50&&!level50Shown){showBirthday()}
+
+ updateHud();
+}
+
+function drawJelly(j,now,player=false){
+ let pulse=1+Math.sin(now*.003+j.phase)*.045,r=j.r*pulse;
+ ctx.save();ctx.translate(j.x,j.y);ctx.rotate(Math.sin(now*.001+j.phase)*.08);
+ ctx.shadowBlur=player?18:10;ctx.shadowColor=player?'#5beaff':'#8acfff';
+ let grad=ctx.createRadialGradient(-r*.25,-r*.3,1,0,0,r*1.2);grad.addColorStop(0,player?'#e3ffff':'#d6faff');grad.addColorStop(.35,player?'#65ddeb':'#79c4dc');grad.addColorStop(1,player?'#14718d':'#315f78');
+ ctx.fillStyle=grad;ctx.beginPath();ctx.arc(0,0,r,Math.PI,0);ctx.quadraticCurveTo(r*.85,r*.95,r*.48,r*.62);ctx.quadraticCurveTo(0,r*.98,-r*.48,r*.62);ctx.quadraticCurveTo(-r*.85,r*.95,-r,0);ctx.fill();
+ ctx.strokeStyle=player?'#b8ffff':'#b6e9ff';ctx.lineWidth=1.4;for(let k=-1;k<=1;k++){ctx.beginPath();ctx.moveTo(k*r*.45,r*.52);ctx.bezierCurveTo(k*r*.55,r*.95,k*r*.3,r*1.1,k*r*.45+Math.sin(now*.004+j.phase+k)*3,r*1.3);ctx.stroke()}
+ ctx.fillStyle='#062b40';ctx.beginPath();ctx.arc(-r*.27,0,Math.max(1.5,r*.07),0,7);ctx.arc(r*.27,0,Math.max(1.5,r*.07),0,7);ctx.fill();
+ if(player){ctx.strokeStyle='#c6ffff88';ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,0,r+4,0,Math.PI*2);ctx.stroke()}
+ ctx.restore();
+}
+
+function draw(now){
+ const leader=jellies.find(j=>j.player);if(leader){cameraX+=(leader.x-cameraX)*.10;cameraY+=(leader.y-cameraY)*.10;}
+ ctx.clearRect(0,0,W,H);
+ let bg=ctx.createRadialGradient(W/2,H/2,20,W/2,H/2,Math.max(W,H)*.75);bg.addColorStop(0,'#0b3a52');bg.addColorStop(.55,'#06283e');bg.addColorStop(1,'#020e1b');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ for(let i=0;i<45;i++){let x=(i*173.3+Math.sin(now*.0002+i)*35)%W,y=(i*97.7+Math.cos(now*.00017+i)*30)%H;ctx.fillStyle='#9beeff12';ctx.beginPath();ctx.arc(x,y,1.2,0,7);ctx.fill()}
+ ctx.save();ctx.translate(W/2-cameraX,H/2-cameraY);ctx.beginPath();ctx.arc(cx,cy,arenaR,0,Math.PI*2);ctx.clip();
+ ctx.fillStyle='#0a3448';ctx.fillRect(cx-arenaR,cy-arenaR,arenaR*2,arenaR*2);
+ for(let i=0;i<22;i++){let a=i*2.4,x=cx+Math.cos(a)*arenaR*.78,y=cy+Math.sin(a)*arenaR*.78;ctx.strokeStyle='#4bb5bd18';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+Math.sin(now*.0005+i)*18,y-22,x+Math.sin(a)*24,y-45);ctx.stroke()}
+ for(const p of planktons){let pulse=1+Math.sin(now*.004+p.phase)*.22;ctx.shadowBlur=10;ctx.shadowColor='#a8ffcf';ctx.fillStyle='#a8ffcf';ctx.beginPath();ctx.arc(p.x,p.y,p.r*pulse,0,7);ctx.fill()}ctx.shadowBlur=0;
+ for(const j of jellies)if(!j.player){drawJelly(j,now,false);ctx.font='9px system-ui';ctx.textAlign='center';ctx.fillStyle='#bdeeff';ctx.fillText('Nv. '+j.level,j.x,j.y-j.r-8);}
+ for(const p of predators){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(p.vy,p.vx));ctx.shadowBlur=12;ctx.shadowColor=p.color;ctx.fillStyle=p.color;ctx.beginPath();ctx.ellipse(0,0,p.r*1.45,p.r*.72,0,0,7);ctx.fill();ctx.beginPath();ctx.moveTo(-p.r,0);ctx.lineTo(-p.r*1.8,-p.r*.65);ctx.lineTo(-p.r*1.8,p.r*.65);ctx.closePath();ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#082337';ctx.beginPath();ctx.arc(p.r*.55,-p.r*.15,2.1,0,7);ctx.fill();ctx.restore();ctx.font='10px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe2df';ctx.fillText(p.name+' · Nv.'+p.level,p.x,p.y-p.r-9)}
+ for(const j of jellies)if(j.player)drawJelly(j,now,true);
+ for(const p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,2.3,0,7);ctx.fill()}ctx.globalAlpha=1;
+ ctx.strokeStyle='#6eddf766';ctx.lineWidth=3;ctx.shadowBlur=22;ctx.shadowColor='#2ed8f6';ctx.beginPath();ctx.arc(cx,cy,arenaR,0,7);ctx.stroke();ctx.shadowBlur=0;
+ if(leader){ctx.textAlign='center';ctx.font='bold 11px system-ui';ctx.fillStyle='#d9ffff';ctx.shadowBlur=8;ctx.shadowColor='#42dff5';ctx.fillText('NV. '+level,leader.x,leader.y-leader.r-13);ctx.shadowBlur=0}
+ ctx.restore();
+ if(noticeTime>0){ctx.textAlign='center';ctx.font='bold 15px system-ui';ctx.fillStyle='#caffff';ctx.shadowBlur=14;ctx.shadowColor='#38dfff';ctx.fillText(notice,W/2,95);ctx.shadowBlur=0}
+ if(dead){ctx.fillStyle='#00101b77';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 30px system-ui';ctx.fillText('Fim de jogo',W/2,H/2-12);ctx.font='14px system-ui';ctx.fillText('Pontuação: '+score+' · Clique em Reiniciar',W/2,H/2+20)}
+}
+
+function loop(t){let dt=Math.min((t-last)/1000||0,.033);last=t;update(dt);draw(t);requestAnimationFrame(loop)}
+function setPointer(e){pointer={x:e.clientX-W/2+cameraX,y:e.clientY-H/2+cameraY}}
+canvas.addEventListener('pointermove',setPointer);
+canvas.addEventListener('pointerdown',setPointer);
+$('start').onclick=()=>{$('intro').style.display='none';started=true;pointer={x:cx,y:cy};};
+$('pause').onclick=()=>{
+ if(document.getElementById('bday-overlay'))return;
+ paused=!paused;
+ $('pause').textContent=paused?'Continuar':'Pausar';
+};
+$('restart').onclick=()=>{init();$('intro').style.display='none';$('pause').textContent='Pausar';};
+$('skip').onclick=()=>{
+ if(level<50){
+  const old=level;
+  level=50;
+  eaten=need();
+  syncPlayerLevels();
+  for(let lv=old+1;lv<=50;lv++){
+   if([5,8,11,14,17,20,25,30,35,40,45,50].includes(lv))split();
+  }
+  updateHud();
+  level50Shown=false;
+ }
+ if(!document.getElementById('bday-overlay')){
+  level50Shown=false;
+  showBirthday();
+ }
+};
+
+init();requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
