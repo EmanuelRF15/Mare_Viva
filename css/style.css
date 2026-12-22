@@ -1,0 +1,195 @@
+/* ============================================
+   Maré Viva — Estilos
+   ============================================ */
+:root{
+  color-scheme:dark;
+  --glass:rgba(5,24,43,.72);
+  --line:rgba(158,226,255,.2);
+  --cyan:#75efff;
+}
+*{box-sizing:border-box}
+
+html,body{
+  margin:0;width:100%;height:100%;overflow:hidden;background:#041522;
+  font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;
+  color:#eafaff;
+  touch-action:none;overscroll-behavior:none;
+  -webkit-tap-highlight-color:transparent;
+  user-select:none;-webkit-user-select:none;
+}
+
+canvas{
+  display:block;width:100vw;height:100vh;
+  cursor:crosshair;touch-action:none;
+}
+
+/* ---- HUD ---- */
+.hud{
+  position:fixed;inset:18px 18px auto;
+  display:flex;justify-content:space-between;gap:12px;
+  pointer-events:none;
+}
+.panel{
+  background:var(--glass);border:1px solid var(--line);
+  backdrop-filter:blur(12px);border-radius:15px;
+  padding:12px 15px;box-shadow:0 10px 35px #00101d66;
+}
+.brand{font-weight:800;letter-spacing:.08em;font-size:13px;color:#9cf6ff}
+.sub{font-size:11px;color:#9abaca;margin-top:3px}
+
+.stats{display:flex;gap:16px}
+.stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.stat span{font-size:10px;color:#9abaca;text-transform:uppercase;letter-spacing:.1em}
+
+/* ---- Progresso ---- */
+.progress-wrap{
+  position:fixed;left:50%;top:18px;transform:translateX(-50%);
+  width:min(320px,38vw);pointer-events:none;
+}
+.progress-head{display:flex;justify-content:space-between;font-size:11px;color:#b8d9e7;margin-bottom:7px}
+.track{height:7px;background:#0a2638;border-radius:99px;overflow:hidden;border:1px solid #ffffff16}
+.fill{height:100%;width:0;background:linear-gradient(90deg,#37c9dc,#b0fff2);box-shadow:0 0 12px #59e8ff}
+
+/* ---- Hint ---- */
+.hint{
+  position:fixed;left:50%;bottom:18px;transform:translateX(-50%);
+  font-size:12px;color:#b4d5e1;
+  background:var(--glass);border:1px solid var(--line);
+  border-radius:99px;padding:10px 16px;white-space:nowrap;
+  pointer-events:none;backdrop-filter:blur(8px);
+}
+
+/* ---- Botões de ação ---- */
+.actions{position:fixed;right:18px;bottom:18px;display:flex;gap:8px}
+button{
+  pointer-events:auto;
+  border:1px solid var(--line);background:var(--glass);
+  color:#dffaff;border-radius:11px;
+  padding:9px 12px;font:inherit;font-size:12px;cursor:pointer;
+  min-height:36px;backdrop-filter:blur(8px);
+}
+button:hover{background:#123b50}
+
+/* ---- Overlay / modal ---- */
+.overlay{
+  position:fixed;inset:0;display:grid;place-items:center;
+  background:#00101acc;backdrop-filter:blur(7px);padding:16px;
+}
+.modal{
+  width:min(440px,calc(100vw - 36px));max-height:calc(100vh - 32px);
+  overflow-y:auto;padding:27px;border-radius:20px;
+  background:linear-gradient(145deg,#0b2d43,#061a2b);
+  border:1px solid #7eeeff44;box-shadow:0 25px 80px #0009;
+  text-align:center;
+}
+.modal h1{margin:0 0 8px;font-size:30px;letter-spacing:.03em}
+.modal p{color:#b2d1dd;line-height:1.55;font-size:14px}
+.modal button{margin-top:12px;background:#0c7181;border-color:#6eefff66;padding:12px 22px;font-weight:700}
+.legend{display:flex;justify-content:center;gap:15px;flex-wrap:wrap;margin:18px 0;color:#b4d5e1;font-size:11px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+
+/* ---- Mobile ---- */
+@media(max-width:650px){
+  /* Progresso no topo, largura total */
+  .progress-wrap{
+    left:10px;right:10px;top:10px;
+    transform:none;width:auto;
+    padding:8px 12px;border-radius:12px;
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  }
+  .progress-head{font-size:10px;margin-bottom:5px}
+  .track{height:6px}
+
+  /* HUD em grid: brand à esquerda, stats em coluna à direita */
+  .hud{
+    inset:62px 10px auto 10px;
+    display:grid;
+    grid-template-columns:1fr auto;
+    gap:8px;align-items:start;
+  }
+  .hud > .panel{
+    padding:6px 10px;border-radius:10px;
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  }
+  .hud > .panel:first-child{grid-column:1;justify-self:start;width:fit-content}
+  .brand{font-size:10px;letter-spacing:.06em}
+  .sub{display:none}
+
+  .stats{grid-column:2;flex-direction:column;gap:4px;align-items:flex-end}
+  .stat{display:flex;align-items:baseline;gap:6px;line-height:1.1}
+  .stat b{font-size:13px;display:inline}
+  .stat span{font-size:8px;text-transform:none;letter-spacing:0}
+
+  .hint{
+    bottom:64px;font-size:10px;padding:8px 12px;
+    white-space:normal;max-width:90vw;text-align:center;line-height:1.3;
+  }
+  .actions{
+    bottom:calc(10px + env(safe-area-inset-bottom,0px));
+    right:calc(10px + env(safe-area-inset-right,0px));
+    gap:6px;
+  }
+  button{padding:8px 10px;font-size:11px;min-height:40px;min-width:40px}
+  .modal{padding:20px}
+  .modal h1{font-size:24px}
+  .modal p{font-size:13px}
+}
+
+/* ---- Celebração de nível 50 ---- */
+.bday-overlay{
+  position:fixed;inset:0;z-index:1000;
+  display:grid;place-items:center;
+  background:#1a0010cc;backdrop-filter:blur(10px);
+  animation:bdayFadeIn .5s ease-out;padding:16px;
+}
+.bday-modal{
+  width:min(500px,calc(100vw - 36px));max-height:92vh;overflow-y:auto;
+  padding:30px 26px;border-radius:24px;
+  background:linear-gradient(145deg,#4a1470,#2a0b45 60%,#1a0530);
+  border:2px solid #ff8aff66;
+  box-shadow:0 30px 90px #000a,0 0 60px #ff5fff44,inset 0 0 40px #ff8aff22;
+  text-align:center;
+  animation:bdayPop .55s cubic-bezier(.34,1.56,.64,1);
+}
+.bday-modal h1{
+  margin:0 0 18px;font-size:26px;letter-spacing:.02em;
+  background:linear-gradient(90deg,#ffb8ff,#ffefff,#ffb8ff);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  text-shadow:0 0 30px #ff8aff66;
+}
+.bday-media{
+  width:100%;margin:16px 0;border-radius:16px;
+  overflow:hidden;background:#1a0528;box-shadow:0 10px 30px #0008;
+}
+.bday-gif{
+  display:block;width:100%;height:auto;
+  min-height:180px;object-fit:cover;background:#1a0528;
+}
+.bday-fallback{
+  display:none;padding:34px 0;
+  font-size:56px;letter-spacing:6px;
+  animation:bdayDance .55s ease-in-out infinite alternate;
+}
+.bday-modal p{color:#ffe0ff;font-size:15px;line-height:1.5;margin:12px 0}
+.bday-modal button{
+  margin-top:8px;
+  background:linear-gradient(145deg,#ff5fa8,#a83eff);
+  border:1px solid #ff9fff88;
+  padding:12px 26px;font-weight:700;font-size:14px;
+  box-shadow:0 6px 20px #ff5fa866;
+}
+.bday-modal button:hover{filter:brightness(1.15)}
+.bday-buttons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.bday-buttons button{margin-top:0}
+#bday-music{background:linear-gradient(145deg,#3ec8ff,#7a5cff);border-color:#9ce4ff88}
+.bday-hint{font-size:12px;margin:10px 0 0;opacity:.9;min-height:18px;transition:color .3s}
+
+@keyframes bdayFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes bdayPop{
+  0%{transform:scale(.5) rotate(-5deg);opacity:0}
+  100%{transform:scale(1) rotate(0);opacity:1}
+}
+@keyframes bdayDance{
+  0%{transform:translateY(0) rotate(-6deg)}
+  100%{transform:translateY(-12px) rotate(6deg)}
+}
