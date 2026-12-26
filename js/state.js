@@ -25,6 +25,8 @@ let bgGradCache = null;
 
 // Entradas
 let pointer = { x: cx, y: cy };
+let pointerDirection = { x: 0, y: 0 };   // direção unitária (para movimento contínuo)
+let pointerActive = false; 
 
 // Entidades
 let jellies = [];

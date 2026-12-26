@@ -2,6 +2,65 @@
    Loop principal: init, update, draw, eventos
    ============================================ */
 
+// Notificação de eventos "do mundo" (canibalismo entre predadores)
+let worldNotice = '';
+let worldNoticeTime = 0;
+
+// ============================================
+// Hitbox helpers — elipses orientadas
+// ============================================
+
+// Predador é desenhado como elipse com semi-eixos (1.45r × 0.72r),
+// rotacionado para apontar na direção da velocidade.
+const PRED_ELLIPSE_A = 1.45;
+const PRED_ELLIPSE_B = 0.72;
+
+// Raio efetivo do predador em uma direção (vetor unitário dirX, dirY)
+function predatorEffectiveRadius(pred, dirX, dirY) {
+  const angle = Math.atan2(pred.vy, pred.vx) || 0;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const lx = dirX * cos + dirY * sin;
+  const ly = -dirX * sin + dirY * cos;
+  const a = pred.r * PRED_ELLIPSE_A;
+  const b = pred.r * PRED_ELLIPSE_B;
+  const denom = Math.sqrt((b * lx) ** 2 + (a * ly) ** 2);
+  return denom > 0.001 ? (a * b) / denom : a;
+}
+
+// Verifica se um círculo (cx, cy, cr) sobrepõe a elipse do predador
+function predatorOverlapsCircle(pred, cx, cy, cr) {
+  const dx = cx - pred.x;
+  const dy = cy - pred.y;
+  const angle = Math.atan2(pred.vy, pred.vx) || 0;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const lx = dx * cos + dy * sin;
+  const ly = -dx * sin + dy * cos;
+  const rx = pred.r * PRED_ELLIPSE_A + cr;
+  const ry = pred.r * PRED_ELLIPSE_B + cr;
+  return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1;
+}
+
+// Jellyfish: campânula centrada em (x, y) raio r; tentáculos até +1.3r abaixo.
+// Aproximado por círculo deslocado para baixo + raio expandido.
+function jellyEffectiveCircle(jelly) {
+  return {
+    cx: jelly.x,
+    cy: jelly.y + jelly.r * 0.15,
+    cr: jelly.r * 1.15
+  };
+}
+
+// Predador come jellyfish?
+function predatorHitsJelly(pred, jelly) {
+  const e = jellyEffectiveCircle(jelly);
+  return predatorOverlapsCircle(pred, e.cx, e.cy, e.cr);
+}
+
+// Predador come predador? Vítima aproximada por círculo de 1.3r
+function predatorHitsPredator(eater, prey) {
+  return predatorOverlapsCircle(eater, prey.x, prey.y, prey.r * 1.3);
+}
+
 // ---------- Inicialização ----------
 function init() {
   level = 1;
@@ -12,6 +71,8 @@ function init() {
   cameraX = cx;
   cameraY = cy;
   pointer = { x: cx, y: cy };
+  pointerDirection = { x: 0, y: 0 };
+  pointerActive = false;
   jellies = [makeJelly(cx, cy, 1, true)];
   planktons = [];
   predators = [];
@@ -20,7 +81,11 @@ function init() {
   tapRipple = null;
   level50Shown = false;
 
-  // Fecha modal de aniversário se estiver aberto (restart durante o modal)
+  resetAmbient(); 
+
+  worldNotice = '';
+  worldNoticeTime = 0;
+
   const bdayOverlay = document.getElementById('bday-overlay');
   if (bdayOverlay) {
     const au = document.getElementById('bday-audio');
@@ -28,10 +93,8 @@ function init() {
     bdayOverlay.remove();
   }
 
-  // Plânctons
   for (let i = 0; i < Math.min(120, QUALITY.planktonCap); i++) spawnFood();
 
-  // Águas-vivas selvagens (presas)
   for (let i = 0; i < QUALITY.wildJellyCount; i++) {
     const p = randPointInner();
     const j = makeJelly(p.x, p.y, 1, false);
@@ -40,13 +103,35 @@ function init() {
     jellies.push(j);
   }
 
-  // Predadores
-  for (let i = 0; i < QUALITY.predatorCount; i++) {
-    const def = PREDATOR_DEFS[i % PREDATOR_DEFS.length];
-    predators.push(makePredator(def, def.level));
-  }
-
+  spawnPredatorClusters();
   updateHud();
+}
+
+function spawnPredatorClusters() {
+  const targetCount = IS_MOBILE ? 12 : 16;
+  const clusterCount = 3;
+  const centers = [];
+  for (let c = 0; c < clusterCount; c++) {
+    const a = (c / clusterCount) * Math.PI * 2 + rand(0, 0.6);
+    const r = arenaR * (0.45 + rand(-0.1, 0.1));
+    centers.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+  }
+  for (let i = 0; i < targetCount; i++) {
+    const def = PREDATOR_DEFS[i % PREDATOR_DEFS.length];
+    const center = centers[i % clusterCount];
+    const pt = {
+      x: center.x + rand(-140, 140),
+      y: center.y + rand(-140, 140)
+    };
+    const dx = pt.x - cx, dy = pt.y - cy;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const maxR = arenaR - def.r - 20;
+    if (d > maxR) {
+      pt.x = cx + dx / d * maxR;
+      pt.y = cy + dy / d * maxR;
+    }
+    predators.push(makePredator(def, def.level, pt));
+  }
 }
 
 function spawnFood() {
@@ -71,6 +156,9 @@ function split() {
 function gainLevels(amount, message = 'Seu grupo evoluiu!') {
   const old = level;
   level = Math.min(50, level + amount);
+  // ⬇ NOVO: só toca se realmente subiu; debounce de 500 ms para não
+  // disparar em rajada se o evolve() chamar gainLevels várias vezes seguidas
+  if (level > old) playSfx('levelUp', 500);
   syncPlayerLevels();
   for (let lv = old + 1; lv <= level; lv++) {
     if ([5, 8, 11, 14, 17, 20, 25, 30, 35, 40, 45, 50].includes(lv)) split();
@@ -100,7 +188,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 
-// ---------- Update (lógica por frame) ----------
+// ---------- Update ----------
 function update(dt) {
   if (paused || dead) return;
 
@@ -108,10 +196,16 @@ function update(dt) {
   const leader = team[0];
   const swimSpeed = Math.max(90, 175 - (level - 1) * 5);
 
-  // Líder segue o cursor
-  if (leader) moveToward(leader, pointer, swimSpeed, dt);
+    // Líder segue a direção do último comando (não o ponto)
+  if (leader && pointerActive) {
+    // Cria um alvo virtual MUITO longe na direção — o player nunca "chega"
+    const target = {
+      x: leader.x + pointerDirection.x * 10000,
+      y: leader.y + pointerDirection.y * 10000
+    };
+    moveToward(leader, target, swimSpeed, dt);
+  }
 
-  // Membros seguem o líder em formação
   team.forEach((j, i) => {
     if (i === 0) return;
     const angle = (i - 1) * 2.399 + leader.phase * 0.12;
@@ -124,7 +218,6 @@ function update(dt) {
     j.phase += dt * 2;
   });
 
-  // Correção de borda (equipe)
   for (const j of team) {
     const dx = j.x - cx, dy = j.y - cy;
     const d = Math.sqrt(dx * dx + dy * dy);
@@ -140,21 +233,22 @@ function update(dt) {
   const wildJellies = jellies.filter(j => !j.player);
   const allNpcs = [...wildJellies, ...predators];
 
-  // ----- Águas-vivas selvagens (presas) -----
+  // ÁGUAS-VIVAS SELVAGENS — fogem de predadores, mas vêm até você
   for (const npc of wildJellies) {
     npc.wanderTimer = (npc.wanderTimer ?? 0) - dt;
 
-    // Ameaça mais próxima
+    // Detecta ameaça APENAS de predadores (não do jogador)
     let threat = null, threatDist = Infinity;
-    for (const other of [...team, ...wildJellies, ...predators]) {
-      if (other === npc || other.level <= npc.level) continue;
-      const d = dist(npc, other);
-      if (d < 220 && d < threatDist) { threat = other; threatDist = d; }
+    for (const pred of predators) {
+      if (pred.level <= npc.level) continue;
+      const d = dist(npc, pred);
+      if (d < 220 && d < threatDist) { threat = pred; threatDist = d; }
     }
 
-    let speed = 24, turn = 1.2;
+    let speed = 65, turn = 1.5;
+
     if (threat) {
-      // Fuga preditiva + blend para o centro
+      // Fuga preditiva + blend para o centro (evita encurralar na borda)
       const pred = predictPos(threat, 0.8);
       const dx = npc.x - pred.x, dy = npc.y - pred.y;
       const d = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -165,24 +259,24 @@ function update(dt) {
       fx = fx * 0.85 + (cdx / cd) * 0.15 * urgency;
       fy = fy * 0.85 + (cdy / cd) * 0.15 * urgency;
       npc.wanderTarget = { x: npc.x + fx * 320, y: npc.y + fy * 320 };
-      speed = 32; turn = 1.6;
-    } else {
-      // Sem ameaça: se é presa fácil, cola no grupo
+      speed = 85; turn = 1.8;
+    } else if (team.length > 0) {
+      // Sem predador por perto: vem até você
       const near = team.reduce(
         (best, j) => dist(npc, j) < dist(npc, best) ? j : best,
         team[0]
       );
-      if (near && npc.level <= level && dist(npc, near) < 320) {
-        npc.wanderTarget = { x: near.x, y: near.y };
-      } else if (npc.wanderTimer <= 0 || dist(npc, npc.wanderTarget) < 22) {
-        npc.wanderTarget = randPointInner();
-        npc.wanderTimer = rand(2.5, 6);
-      }
+      npc.wanderTarget = { x: near.x, y: near.y };
+      if (dist(npc, near) > 400) speed = 85;
+    } else if (npc.wanderTimer <= 0 || dist(npc, npc.wanderTarget) < 22) {
+      // Fallback (sem time): vagueia pelo centro
+      npc.wanderTarget = randPointInner();
+      npc.wanderTimer = rand(2.5, 6);
     }
+
     moveToward(npc, npc.wanderTarget, speed, dt, turn);
     npc.phase = (npc.phase || 0) + dt * 0.8;
 
-    // Correção dura de borda
     const dr = Math.sqrt((npc.x - cx) ** 2 + (npc.y - cy) ** 2);
     const maxR = arenaR - (npc.r || 12) - 12;
     if (dr > maxR) {
@@ -193,27 +287,40 @@ function update(dt) {
     }
   }
 
-  // ----- Predadores -----
+  // PREDADORES (IA)
   for (const p of predators) {
     p.wanderTimer = (p.wanderTimer ?? 0) - dt;
     p.eatCd = Math.max(0, (p.eatCd || 0) - dt);
-    const target = team[0];
-    const playerStronger = level > p.level;
 
-    // Ameaça mais próxima (se o jogador é maior)
-    let threat = null, threatDist = Infinity;
-    if (playerStronger) {
-      for (const j of team) {
-        const d = dist(p, j);
-        if (d < threatDist) { threat = j; threatDist = d; }
-      }
+    if (p.levelUpText) {
+      p.levelUpText.time -= dt;
+      if (p.levelUpText.time <= 0) p.levelUpText = null;
     }
 
-    const dLeader = target ? dist(p, target) : Infinity;
+     // ⬇ NOVO: decrementa timers de slow e shock
+    if (p.slowTime > 0) p.slowTime -= dt;
+    if (p.shockTime > 0) p.shockTime -= dt;
+
+    let threat = null, threatDist = Infinity;
+    let prey = null, preyDist = Infinity;
+
+    for (const j of team) {
+      const d = dist(p, j);
+      if (j.level > p.level && d < 450 && d < threatDist) { threat = j; threatDist = d; }
+      if (j.level < p.level && d < 450 && d < preyDist) { prey = j; preyDist = d; }
+    }
+    for (const other of predators) {
+      if (other === p) continue;
+      const d = dist(p, other);
+      if (other.level > p.level && d < 550 && d < threatDist) { threat = other; threatDist = d; }
+      if (other.level < p.level && d < 550 && d < preyDist) { prey = other; preyDist = d; }
+    }
+
     let speed = p.speed, turn = 0.75;
+    // ⬇ NOVO: aplica slowdown (50% da velocidade normal)
+    if (p.slowTime > 0) speed *= (p.slowFactor || 0.5);
 
     if (threat && threatDist < 300) {
-      // Fuga preditiva
       const pred = predictPos(threat, 0.7);
       const dx = p.x - pred.x, dy = p.y - pred.y;
       const d = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -225,10 +332,9 @@ function update(dt) {
       fy = fy * 0.7 + (cdy / cd) * 0.3 * urgency;
       p.wanderTarget = { x: p.x + fx * 320, y: p.y + fy * 320 };
       speed *= 1.15; turn = 1.3;
-    } else if (!playerStronger && dLeader < 360) {
-      // Perseguição com lead
-      const lead = Math.min(0.7, dLeader / Math.max(p.speed * 1.2, 40));
-      const pt = predictPos(target, lead);
+    } else if (prey && preyDist < 400) {
+      const lead = Math.min(0.7, preyDist / Math.max(p.speed * 1.2, 40));
+      const pt = predictPos(prey, lead);
       p.wanderTarget = { x: pt.x, y: pt.y };
       speed *= 1.2; turn = 1.5;
     } else if (p.wanderTimer <= 0 || dist(p, p.wanderTarget) < 28) {
@@ -237,7 +343,6 @@ function update(dt) {
     }
     moveToward(p, p.wanderTarget, speed, dt, turn);
 
-    // Correção dura de borda
     const dr = Math.sqrt((p.x - cx) ** 2 + (p.y - cy) ** 2);
     const maxR = arenaR - p.r - 12;
     if (dr > maxR) {
@@ -249,7 +354,7 @@ function update(dt) {
     p.phase += dt * 0.45;
   }
 
-  // ----- Alimentação (plânctons) -----
+  // ALIMENTAÇÃO (plânctons)
   for (let i = planktons.length - 1; i >= 0; i--) {
     const p = planktons[i];
     const playerHit = team.some(j => dist(j, p) < j.r + p.r + 2);
@@ -270,27 +375,38 @@ function update(dt) {
     }
   }
 
-  // ----- Incorporar águas-vivas menores -----
+  // INCORPORAR ÁGUAS-VIVAS MENORES (agora dá XP!)
   for (let i = jellies.length - 1; i >= 0; i--) {
     const wild = jellies[i];
     if (wild.player) continue;
-    const eater = team.find(j => j.level > wild.level && dist(j, wild) < j.r + wild.r * 0.7);
+      const eater = team.find(j => j.level > wild.level && dist(j, wild) < j.r + wild.r * 0.7);
     if (eater) {
       burst(wild.x, wild.y, '#80eaff', 12);
       jellies.splice(i, 1);
       score += 35;
-      notice = 'Você incorporou uma água-viva menor!';
+
+      // ⬇ NOVO: XP proporcional ao nível da água-viva absorvida
+      const xp = Math.round(npcNeed(wild.level) * 0.6);
+      eaten += xp;
+      notice = 'Você incorporou uma água-viva! +' + xp + ' XP';
       noticeTime = 1.8;
+
+      // ⬇ NOVO: evolve() para o XP poder subir de nível na hora
+      evolve();
+
+      // Mantém o comportamento antigo de gerar membro
+      // (remova esta linha se quiser que absorver só dê XP, sem gerar jelly extra)
       split();
     }
-  }
+}
 
-  // ----- Colisão com predadores -----
+  // COLISÃO JOGADOR × PREDADOR — hitbox elíptica do predador vs jelly
   for (const p of [...predators]) {
     if ((p.eatCd || 0) > 0) continue;
     for (let i = jellies.length - 1; i >= 0; i--) {
       const j = jellies[i];
-      if (!j.player || dist(p, j) > p.r + j.r * 0.72) continue;
+      if (!j.player) continue;
+      if (!predatorHitsJelly(p, j)) continue;
       burst(j.x, j.y, p.color, 14);
       p.eatCd = 1.3;
       if (level > p.level) {
@@ -305,16 +421,87 @@ function update(dt) {
       } else if (j === leader) {
         dead = true;
         $('hint').textContent = 'Um predador alcançou sua líder. Fim de jogo.';
+        playSfx('gameOver');
       } else {
         jellies.splice(i, 1);
-        notice = 'Uma água-viva do grupo foi capturada!';
-        noticeTime = 1.5;
+        notice = '⚡ Uma água-viva foi capturada! O predador tomou um choque!';
+        noticeTime = 2;
+
+        playSfx('jellyLost');
+
+        // ⬇ NOVO: slow + shock (usa Math.max para não empilhar se comer várias seguidas)
+        p.slowTime = Math.max(p.slowTime || 0, 3.5);
+        p.slowFactor = 0.3;
+        p.shockTime = Math.max(p.shockTime || 0, 1.5);
+
+        // Explosão elétrica inicial
+        burst(p.x, p.y, '#fff58c', 20);
+        burst(p.x, p.y, '#ffdd00', 15);
       }
       break;
     }
   }
 
-  // ----- Respawn de predadores -----
+  // COLISÃO E CANIBALISMO ENTRE PREDADORES
+  {
+    const eatenSet = new Set();
+
+    for (const p1 of predators) {
+      if (eatenSet.has(p1)) continue;
+      for (const p2 of predators) {
+        if (p1 === p2 || eatenSet.has(p2)) continue;
+        if (p1.level <= p2.level) continue;
+        if (!predatorHitsPredator(p1, p2)) continue;
+        const oldLevel = p1.level;
+        burst(p2.x, p2.y, p2.color, 20);
+        const xp = Math.round(npcNeed(p1.level) * 0.5);
+        feedNpc(p1, xp);
+        eatenSet.add(p2);
+        schedulePredatorRespawn(p2);
+
+        if (p1.level > oldLevel) {
+          p1.levelUpText = { text: 'Nv.' + p1.level + '!', time: 2.5, max: 2.5 };
+          burst(p1.x, p1.y, '#a8ffcf', 15);
+        }
+
+        worldNotice = p1.name + ' Nv.' + p1.level + ' devorou ' + p2.name;
+        worldNoticeTime = 3;
+        break;
+      }
+    }
+
+    // Push-apart usando raio efetivo por direção (elipses não se sobrepõem)
+    for (let i = 0; i < predators.length; i++) {
+      const p1 = predators[i];
+      if (eatenSet.has(p1)) continue;
+      for (let j = i + 1; j < predators.length; j++) {
+        const p2 = predators[j];
+        if (eatenSet.has(p2)) continue;
+        const dx = p1.x - p2.x;
+        const dy = p1.y - p2.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < 0.01) continue;
+        const nx = dx / d;
+        const ny = dy / d;
+        const r1 = predatorEffectiveRadius(p1, -nx, -ny);
+        const r2 = predatorEffectiveRadius(p2, nx, ny);
+        const minDist = r1 + r2;
+        if (d < minDist) {
+          const overlap = (minDist - d) * 0.5;
+          p1.x += nx * overlap;
+          p1.y += ny * overlap;
+          p2.x -= nx * overlap;
+          p2.y -= ny * overlap;
+        }
+      }
+    }
+
+    if (eatenSet.size > 0) {
+      predators = predators.filter(p => !eatenSet.has(p));
+    }
+  }
+
+  // RESPAWN DE PREDADORES
   for (let i = predatorRespawns.length - 1; i >= 0; i--) {
     const entry = predatorRespawns[i];
     entry.timer -= dt;
@@ -328,7 +515,7 @@ function update(dt) {
     }
   }
 
-  // ----- Respawn de águas-vivas selvagens -----
+  // RESPAWN DE ÁGUAS-VIVAS SELVAGENS
   if (wildJellies.length < QUALITY.wildJellyCount - 2 && Math.random() < dt * 1.5) {
     const pt = randPointInner();
     const j = makeJelly(pt.x, pt.y, 1, false);
@@ -337,14 +524,12 @@ function update(dt) {
     jellies.push(j);
   }
 
-  // ----- Plânctons: spawn contínuo -----
   spawnClock += dt;
   if (spawnClock > 0.7 && planktons.length < QUALITY.planktonCap) {
     spawnFood();
     spawnClock = 0;
   }
 
-  // ----- Partículas -----
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.x += p.vx * 60 * dt;
@@ -354,18 +539,18 @@ function update(dt) {
   }
 
   if (noticeTime > 0) noticeTime -= dt;
+  if (worldNoticeTime > 0) worldNoticeTime -= dt;
   if (tapRipple) {
     tapRipple.life -= dt;
     if (tapRipple.life <= 0) tapRipple = null;
   }
 
-  // Celebração de nível 50
   if (level >= 50 && !level50Shown) showBirthday();
 
   updateHud();
 }
 
-// ---------- Draw (renderização) ----------
+// ---------- Draw ----------
 function drawJelly(j, now, player = false) {
   const pulse = 1 + Math.sin(now * 0.003 + j.phase) * 0.045;
   const r = j.r * pulse;
@@ -394,7 +579,6 @@ function drawJelly(j, now, player = false) {
 
   if (QUALITY.shadows) ctx.shadowBlur = 0;
 
-  // Tentáculos
   ctx.strokeStyle = player ? '#b8ffff' : '#b6e9ff';
   ctx.lineWidth = 1.4;
   for (let k = -1; k <= 1; k++) {
@@ -408,14 +592,12 @@ function drawJelly(j, now, player = false) {
     ctx.stroke();
   }
 
-  // Olhos
   ctx.fillStyle = '#062b40';
   ctx.beginPath();
   ctx.arc(-r * 0.27, 0, Math.max(1.5, r * 0.07), 0, 7);
   ctx.arc(r * 0.27, 0, Math.max(1.5, r * 0.07), 0, 7);
   ctx.fill();
 
-  // Anel extra do jogador
   if (player) {
     ctx.strokeStyle = '#c6ffff88';
     ctx.lineWidth = 1;
@@ -450,7 +632,6 @@ function draw(now) {
   ctx.fillStyle = getBgGrad();
   ctx.fillRect(0, 0, W, H);
 
-  // Partículas de fundo (caustics)
   for (let i = 0; i < QUALITY.bgSpecks; i++) {
     const x = (i * 173.3 + Math.sin(now * 0.0002 + i) * 35) % W;
     const y = (i * 97.7 + Math.cos(now * 0.00017 + i) * 30) % H;
@@ -460,18 +641,15 @@ function draw(now) {
     ctx.fill();
   }
 
-  // Câmera no mundo
   ctx.save();
   ctx.translate(W / 2 - cameraX, H / 2 - cameraY);
   ctx.beginPath();
   ctx.arc(cx, cy, arenaR, 0, Math.PI * 2);
   ctx.clip();
 
-  // Chão da arena
   ctx.fillStyle = '#0a3448';
   ctx.fillRect(cx - arenaR, cy - arenaR, arenaR * 2, arenaR * 2);
 
-  // Decoração da arena
   for (let i = 0; i < QUALITY.arenaDecor; i++) {
     const a = i * 2.4;
     const x = cx + Math.cos(a) * arenaR * 0.78;
@@ -484,7 +662,6 @@ function draw(now) {
     ctx.stroke();
   }
 
-  // Plânctons
   for (const p of planktons) {
     const pulse = 1 + Math.sin(now * 0.004 + p.phase) * 0.22;
     if (QUALITY.shadows) { ctx.shadowBlur = 10; ctx.shadowColor = '#a8ffcf'; }
@@ -495,7 +672,6 @@ function draw(now) {
   }
   if (QUALITY.shadows) ctx.shadowBlur = 0;
 
-  // Águas-vivas selvagens
   for (const j of jellies) {
     if (!j.player) {
       drawJelly(j, now, false);
@@ -506,7 +682,6 @@ function draw(now) {
     }
   }
 
-  // Predadores
   for (const p of predators) {
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -532,14 +707,65 @@ function draw(now) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffe2df';
     ctx.fillText(p.name + ' · Nv.' + p.level, p.x, p.y - p.r - 9);
+
+    // ⬇ NOVO: efeito visual de choque (raios ao redor do predador)
+    if (p.shockTime > 0) {
+      const t = Math.min(1, p.shockTime / 1.5);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+
+      // Flash do corpo
+      ctx.globalAlpha = t * 0.5;
+      ctx.fillStyle = '#fff58c';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.r * 1.6, p.r * 0.9, Math.atan2(p.vy, p.vx), 0, 7);
+      ctx.fill();
+
+      // Raios em ziguezague ao redor
+      ctx.globalAlpha = t;
+      ctx.strokeStyle = '#fff58c';
+      ctx.lineWidth = 2.4;
+      if (QUALITY.shadows) { ctx.shadowBlur = 14; ctx.shadowColor = '#ffdd00'; }
+      const bolts = 4;
+      for (let b = 0; b < bolts; b++) {
+        const baseA = (b / bolts) * Math.PI * 2 + now * 0.008;
+        const rIn = p.r * 1.2;
+        const rOut = p.r * (2.2 + Math.sin(now * 0.02 + b) * 0.3);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(baseA) * rIn, Math.sin(baseA) * rIn);
+        for (let s = 1; s <= 3; s++) {
+          const frac = s / 3;
+          const r = rIn + (rOut - rIn) * frac;
+          const jitter = Math.sin(s * 2.1 + b * 1.7 + now * 0.03) * 0.35;
+          const ang = baseA + jitter;
+          ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+        }
+        ctx.stroke();
+      }
+      if (QUALITY.shadows) ctx.shadowBlur = 0;
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+
+    if (p.levelUpText) {
+      const t = p.levelUpText.time / p.levelUpText.max;
+      const alpha = Math.min(1, t * 2);
+      ctx.globalAlpha = alpha;
+      ctx.font = 'bold 14px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#a8ffcf';
+      if (QUALITY.shadows) { ctx.shadowBlur = 10; ctx.shadowColor = '#4fe89c'; }
+      const yOffset = (1 - t) * 35;
+      ctx.fillText(p.levelUpText.text, p.x, p.y - p.r - 26 - yOffset);
+      if (QUALITY.shadows) ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
+    }
   }
 
-  // Águas-vivas do jogador
   for (const j of jellies) {
     if (j.player) drawJelly(j, now, true);
   }
 
-  // Partículas
   for (const p of particles) {
     ctx.globalAlpha = Math.max(0, p.life / p.max);
     ctx.fillStyle = p.color;
@@ -549,7 +775,6 @@ function draw(now) {
   }
   ctx.globalAlpha = 1;
 
-  // Ripple de toque
   if (tapRipple) {
     const a = tapRipple.life / tapRipple.max;
     ctx.strokeStyle = `rgba(117,239,255,${a * 0.9})`;
@@ -559,7 +784,6 @@ function draw(now) {
     ctx.stroke();
   }
 
-  // Borda da arena
   ctx.strokeStyle = '#6eddf766';
   ctx.lineWidth = 3;
   if (QUALITY.shadows) { ctx.shadowBlur = 22; ctx.shadowColor = '#2ed8f6'; }
@@ -568,7 +792,6 @@ function draw(now) {
   ctx.stroke();
   if (QUALITY.shadows) ctx.shadowBlur = 0;
 
-  // Label do jogador
   if (leader) {
     ctx.textAlign = 'center';
     ctx.font = 'bold 11px system-ui';
@@ -580,7 +803,19 @@ function draw(now) {
 
   ctx.restore();
 
-  // Notice (mensagem do jogo)
+  if (worldNoticeTime > 0) {
+    const worldNoticeY = W <= 650 ? 210 : 155;
+    const alpha = Math.min(1, worldNoticeTime / 0.5);
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px system-ui';
+    ctx.fillStyle = '#ffd666';
+    if (QUALITY.shadows) { ctx.shadowBlur = 14; ctx.shadowColor = '#ffb300'; }
+    ctx.fillText('🌊 ' + worldNotice, W / 2, worldNoticeY);
+    if (QUALITY.shadows) ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+  }
+
   if (noticeTime > 0) {
     const noticeY = W <= 650 ? 170 : 95;
     ctx.textAlign = 'center';
@@ -591,7 +826,6 @@ function draw(now) {
     if (QUALITY.shadows) ctx.shadowBlur = 0;
   }
 
-  // Fim de jogo
   if (dead) {
     ctx.fillStyle = '#00101b77';
     ctx.fillRect(0, 0, W, H);
@@ -610,6 +844,7 @@ function loop(t) {
   last = t;
   update(dt);
   draw(t);
+  syncAmbient(); 
   requestAnimationFrame(loop);
 }
 
@@ -620,6 +855,22 @@ function setPointer(e) {
     x: e.clientX - rect.left - rect.width / 2 + cameraX,
     y: e.clientY - rect.top - rect.height / 2 + cameraY
   };
+
+  // ⬇ NOVO: recalcula a direção do líder para o mouse.
+  // Se o mouse estiver muito perto do líder (dead zone), para o movimento.
+  const leader = jellies.find(j => j.player);
+  if (leader) {
+    const dx = pointer.x - leader.x;
+    const dy = pointer.y - leader.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d > 15) {
+      pointerDirection.x = dx / d;
+      pointerDirection.y = dy / d;
+      pointerActive = true;
+    } else {
+      pointerActive = false;
+    }
+  }
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -637,6 +888,7 @@ $('start').onclick = () => {
   $('intro').style.display = 'none';
   started = true;
   pointer = { x: cx, y: cy };
+  playSfx('gameStart'); 
 };
 
 $('pause').onclick = () => {

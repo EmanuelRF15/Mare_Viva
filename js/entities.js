@@ -35,12 +35,14 @@ function makePredator(def, lvl, pt) {
 // Agenda o respawn de um predador (mesmo tipo) após um tempo
 function schedulePredatorRespawn(p) {
   const def = PREDATOR_DEFS.find(d => d.name === p.name) || PREDATOR_DEFS[0];
-  predatorRespawns.push({ def, timer: rand(8, 16) });
+  // ← MUDANÇA: timer mais curto (era 8-16 s)
+  predatorRespawns.push({ def, timer: rand(5, 12) });
 }
 
-// Alimenta um NPC (plâncton consumido) — pode fazê-lo subir de nível
-function feedNpc(npc) {
-  npc.xp = (npc.xp || 0) + 1;
+// Alimenta um NPC — dá `xpAmount` de XP (padrão: 1 por plâncton consumido)
+// ← MUDANÇA: parâmetro xpAmount (antes só adicionava 1)
+function feedNpc(npc, xpAmount = 1) {
+  npc.xp = (npc.xp || 0) + xpAmount;
   while (npc.xp >= npcNeed(npc.level) && npc.level < 50) {
     npc.xp -= npcNeed(npc.level);
     npc.level++;
